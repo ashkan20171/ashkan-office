@@ -1,0 +1,65 @@
+using Ashkan.Office.Api.Models;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+namespace Ashkan.Office.Api.Data;
+public sealed class OfficeDbContext(DbContextOptions<OfficeDbContext> options)
+    : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options) {
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<UserDepartmentMembership> UserDepartmentMemberships => Set<UserDepartmentMembership>();
+    public DbSet<DepartmentUserRole> DepartmentUserRoles => Set<DepartmentUserRole>();
+    public DbSet<OfficeLetter> Letters => Set<OfficeLetter>();
+    public DbSet<OfficeTask> Tasks => Set<OfficeTask>();
+    public DbSet<LetterAction> LetterActions => Set<LetterAction>();
+    public DbSet<LetterApprovalStep> LetterApprovalSteps => Set<LetterApprovalStep>();
+    public DbSet<ApprovalWorkflowTemplate> ApprovalWorkflowTemplates => Set<ApprovalWorkflowTemplate>();
+    public DbSet<ApprovalWorkflowTemplateVersion> ApprovalWorkflowTemplateVersions => Set<ApprovalWorkflowTemplateVersion>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<LetterAttachment> LetterAttachments => Set<LetterAttachment>();
+    public DbSet<OfficeNotification> Notifications => Set<OfficeNotification>();
+    protected override void OnModelCreating(ModelBuilder b) {
+        base.OnModelCreating(b);
+        b.Entity<AppUser>().HasIndex(x => x.PersonnelCode).IsUnique();
+        b.Entity<UserDepartmentMembership>().HasKey(x => new { x.UserId, x.DepartmentId });
+        b.Entity<DepartmentUserRole>().HasKey(x => new { x.UserId, x.DepartmentId });
+        b.Entity<DepartmentUserRole>().Property(x => x.RoleName).HasMaxLength(80).IsRequired();
+        b.Entity<DepartmentUserRole>().HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<DepartmentUserRole>().HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<DepartmentUserRole>().HasIndex(x => new { x.DepartmentId, x.RoleName });
+        b.Entity<UserDepartmentMembership>().HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<UserDepartmentMembership>().HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<UserDepartmentMembership>().HasIndex(x => x.DepartmentId);
+        b.Entity<Department>().HasIndex(x => x.Code).IsUnique();
+        b.Entity<Department>().HasOne(x => x.Parent).WithMany(x => x.Children).HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<OfficeLetter>().HasIndex(x => x.Number).IsUnique();
+        b.Entity<OfficeLetter>().Property(x => x.Subject).HasMaxLength(300);
+        b.Entity<OfficeLetter>().HasOne(x => x.CreatedBy).WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<OfficeLetter>().HasOne(x => x.AssignedTo).WithMany().HasForeignKey(x => x.AssignedToId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<OfficeLetter>().HasOne(x=>x.AssignedDepartment).WithMany().HasForeignKey(x=>x.AssignedDepartmentId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<LetterAction>().HasIndex(x=>new{x.LetterId,x.CreatedAtUtc});
+        b.Entity<ApprovalWorkflowTemplate>().Property(x => x.WorkflowStagesJson).HasDefaultValue("[]");
+        b.Entity<ApprovalWorkflowTemplateVersion>().HasIndex(x => new { x.TemplateId, x.VersionNumber }).IsUnique();
+        b.Entity<ApprovalWorkflowTemplate>().Property(x => x.Name).HasMaxLength(120).IsRequired();
+        b.Entity<ApprovalWorkflowTemplate>().HasIndex(x => new { x.OwnerId, x.Name }).IsUnique();
+        b.Entity<ApprovalWorkflowTemplate>().HasOne(x => x.Owner).WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<LetterApprovalStep>().HasIndex(x => new { x.LetterId, x.Sequence, x.ApproverId }).IsUnique();
+        b.Entity<LetterApprovalStep>().HasIndex(x => new { x.ApproverId, x.Decision });
+        b.Entity<LetterApprovalStep>().Property(x => x.Decision).HasMaxLength(20).IsRequired();
+        b.Entity<LetterApprovalStep>().HasOne(x => x.Letter).WithMany().HasForeignKey(x => x.LetterId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<LetterApprovalStep>().HasOne(x => x.Approver).WithMany().HasForeignKey(x => x.ApproverId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LetterAction>().HasOne(x=>x.Letter).WithMany(x=>x.Actions).HasForeignKey(x=>x.LetterId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<LetterAction>().HasOne(x=>x.Actor).WithMany().HasForeignKey(x=>x.ActorId).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<LetterAction>().HasOne(x=>x.TargetUser).WithMany().HasForeignKey(x=>x.TargetUserId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<LetterAction>().HasOne(x=>x.TargetDepartment).WithMany().HasForeignKey(x=>x.TargetDepartmentId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<OfficeTask>().HasOne(x => x.CreatedBy).WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+        b.Entity<OfficeTask>().HasOne(x => x.AssignedTo).WithMany().HasForeignKey(x => x.AssignedToId).OnDelete(DeleteBehavior.SetNull);
+        b.Entity<RefreshToken>().HasIndex(x => x.TokenHash).IsUnique();
+        b.Entity<AuditLog>().HasIndex(x => x.CreatedAtUtc);
+        b.Entity<LetterAttachment>().HasIndex(x => new { x.LetterId, x.UploadedAtUtc });
+        b.Entity<OfficeNotification>().HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAtUtc });
+        b.Entity<OfficeNotification>().HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<LetterAttachment>().HasOne(x => x.Letter).WithMany().HasForeignKey(x => x.LetterId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<LetterAttachment>().HasOne(x => x.UploadedBy).WithMany().HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
+    }
+}
